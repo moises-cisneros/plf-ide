@@ -49,7 +49,10 @@ fn creating_a_project_keeps_an_existing_main() {
 
     project::create_project(root.path()).unwrap();
 
-    assert_eq!(fs::read_to_string(root.path().join("Main.hs")).unwrap(), "main = pure ()\n");
+    assert_eq!(
+        fs::read_to_string(root.path().join("Main.hs")).unwrap(),
+        "main = pure ()\n"
+    );
 }
 
 #[test]
@@ -59,7 +62,9 @@ fn check_reports_type_errors_with_their_position() {
     write(&file, "f :: Int -> Int\nf x = x ++ 1\n");
     let work = tempfile::tempdir().unwrap();
 
-    let report = language_for(&file).unwrap().check(root.path(), &file, work.path());
+    let report = language_for(&file)
+        .unwrap()
+        .check(root.path(), &file, work.path());
 
     assert!(!report.ok);
     let error = report
@@ -77,7 +82,9 @@ fn check_accepts_exercise_files_without_main_and_writes_nothing_beside_them() {
     write(&file, "doble :: Int -> Int\ndoble x = x * 2\n");
     let work = tempfile::tempdir().unwrap();
 
-    let report = language_for(&file).unwrap().check(root.path(), &file, work.path());
+    let report = language_for(&file)
+        .unwrap()
+        .check(root.path(), &file, work.path());
 
     assert!(report.ok, "{}", report.raw);
     assert_eq!(fs::read_dir(root.path()).unwrap().count(), 1);
@@ -87,7 +94,10 @@ fn check_accepts_exercise_files_without_main_and_writes_nothing_beside_them() {
 fn evaluates_an_expression_in_a_file_without_header_or_main() {
     let root = tempfile::tempdir().unwrap();
     let file = root.path().join("Clase.hs");
-    write(&file, "import Data.List (sort)\n\nordenar :: [Int] -> [Int]\nordenar = sort\n");
+    write(
+        &file,
+        "import Data.List (sort)\n\nordenar :: [Int] -> [Int]\nordenar = sort\n",
+    );
 
     let (output, _) = run_to_end(&file, "ordenar [3,1,2]", &[]);
 
@@ -97,7 +107,10 @@ fn evaluates_an_expression_in_a_file_without_header_or_main() {
 #[test]
 fn runs_a_module_that_imports_a_sibling_and_reads_input() {
     let root = tempfile::tempdir().unwrap();
-    write(&root.path().join("Greet.hs"), "module Greet where\ngreet n = \"Hola \" ++ n\n");
+    write(
+        &root.path().join("Greet.hs"),
+        "module Greet where\ngreet n = \"Hola \" ++ n\n",
+    );
     let main = root.path().join("Main.hs");
     write(
         &main,
@@ -113,7 +126,10 @@ fn runs_a_module_that_imports_a_sibling_and_reads_input() {
 fn stop_ends_a_program_that_never_finishes() {
     let root = tempfile::tempdir().unwrap();
     let main = root.path().join("Main.hs");
-    write(&main, "main :: IO ()\nmain = mapM_ print [1 :: Integer ..]\n");
+    write(
+        &main,
+        "main :: IO ()\nmain = mapM_ print [1 :: Integer ..]\n",
+    );
     let work = tempfile::tempdir().unwrap();
     let plan = language_for(&main)
         .unwrap()
@@ -125,7 +141,10 @@ fn stop_ends_a_program_that_never_finishes() {
     program.stop();
 
     let started = Instant::now();
-    while !matches!(events.recv_timeout(Duration::from_secs(10)).unwrap(), RunEvent::Exited(_)) {
+    while !matches!(
+        events.recv_timeout(Duration::from_secs(10)).unwrap(),
+        RunEvent::Exited(_)
+    ) {
         assert!(started.elapsed() < Duration::from_secs(20), "did not stop");
     }
 }
@@ -140,7 +159,10 @@ fn document_preserves_windows_line_endings_and_bom() {
     assert_eq!(document.text, "a = 1\n");
     document.save("a = 2\nb = 3\n").unwrap();
 
-    assert_eq!(fs::read_to_string(&path).unwrap(), "\u{feff}a = 2\r\nb = 3\r\n");
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        "\u{feff}a = 2\r\nb = 3\r\n"
+    );
 }
 
 #[test]
@@ -170,4 +192,19 @@ fn tree_lists_folders_first_and_hides_build_output() {
     let names: Vec<_> = tree.iter().map(|e| e.name.as_str()).collect();
     assert_eq!(names, ["src", "Main.hs"]);
     assert_eq!(tree[0].children[0].name, "A.hs");
+}
+
+/// Needs the formatter installed by `install.ps1`.
+#[test]
+fn formats_haskell_and_reports_syntax_errors() {
+    let root = tempfile::tempdir().unwrap();
+    let file = root.path().join("Main.hs");
+    let language = language_for(&file).unwrap();
+
+    let formatted = language
+        .format(&file, "main=do\n      putStrLn   \"¡Hola!\"\n")
+        .unwrap();
+
+    assert_eq!(formatted, "main = do\n  putStrLn \"¡Hola!\"\n");
+    assert!(language.format(&file, "main = (\n").is_err());
 }

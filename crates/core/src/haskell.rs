@@ -1,4 +1,4 @@
-//! Haskell support built on GHC and Fourmolu.
+//! Haskell support built on GHC and Ormolu (or Fourmolu).
 
 use std::env;
 use std::fs;
@@ -45,7 +45,9 @@ impl Language for Haskell {
         }
 
         let mut command = ghc(project_root, file);
-        command.args(["-fno-code", "-Wall", "-outputdir"]).arg(work_dir);
+        command
+            .args(["-fno-code", "-Wall", "-outputdir"])
+            .arg(work_dir);
         if !defines_main(&source) {
             // Exercise files without `main` must not fail with GHC-67120.
             command.args(["-main-is", "PlfNoMain.main"]);
@@ -98,7 +100,7 @@ impl Language for Haskell {
 
     fn format(&self, file: &Path, source: &str) -> Result<String, String> {
         let formatter = find_formatter().ok_or_else(|| {
-            "Fourmolu was not found. Run tools/plf-ide/install.ps1 to install it.".to_string()
+            "No formatter found. Run tools/plf-ide/install.ps1 to install Ormolu.".to_string()
         })?;
         let mut command = Command::new(formatter);
         command
@@ -182,7 +184,10 @@ fn prepare_target(
 /// Windows pipes and prompts appear before the program waits for input.
 fn runner_source(module: &str, expression: &str) -> String {
     let (import, action) = if expression.is_empty() {
-        (format!("import qualified {module}"), format!("{module}.main"))
+        (
+            format!("import qualified {module}"),
+            format!("{module}.main"),
+        )
     } else {
         (format!("import {module}"), format!("print ({expression})"))
     };
@@ -252,9 +257,8 @@ fn without_comments(source: &str) -> String {
 
 fn defines_main(source: &str) -> bool {
     without_comments(source).lines().any(|line| {
-        line.strip_prefix("main").is_some_and(|rest| {
-            rest.is_empty() || rest.starts_with([' ', '\t', ':', '='])
-        })
+        line.strip_prefix("main")
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with([' ', '\t', ':', '=']))
     })
 }
 
@@ -283,10 +287,10 @@ fn add_module_header(source: &str, name: &str) -> String {
     lines.join("\n") + "\n"
 }
 
-/// Looks for Fourmolu in `PLF_FORMATTER`, the IDE tool folder, next to the
-/// executable and finally on `PATH`.
+/// `PLF_FORMATTER` wins; otherwise Ormolu or Fourmolu is searched in the IDE
+/// tool folder, next to the executable and finally on `PATH`.
 pub fn find_formatter() -> Option<PathBuf> {
-    let name = format!("fourmolu{}", env::consts::EXE_SUFFIX);
+    let names = ["ormolu", "fourmolu"].map(|name| format!("{name}{}", env::consts::EXE_SUFFIX));
     if let Some(path) = env::var_os("PLF_FORMATTER") {
         return Some(PathBuf::from(path));
     }
@@ -301,7 +305,12 @@ pub fn find_formatter() -> Option<PathBuf> {
         .into_iter()
         .chain(beside_exe)
         .chain(path_folders)
-        .map(|folder| folder.join(&name))
+        .flat_map(|folder| {
+            names
+                .iter()
+                .map(move |name| folder.join(name))
+                .collect::<Vec<_>>()
+        })
         .find(|candidate| candidate.is_file())
 }
 

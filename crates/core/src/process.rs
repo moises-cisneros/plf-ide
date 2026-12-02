@@ -32,7 +32,11 @@ pub fn capture(
     timeout: Duration,
 ) -> io::Result<Captured> {
     hide_console(command)
-        .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let mut child = command.spawn()?;

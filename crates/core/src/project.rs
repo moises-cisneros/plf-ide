@@ -142,7 +142,8 @@ pub fn create_folder(path: &Path) -> io::Result<()> {
 }
 
 pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
-    let only_case_changes = from.to_string_lossy().to_lowercase() == to.to_string_lossy().to_lowercase();
+    let only_case_changes =
+        from.to_string_lossy().to_lowercase() == to.to_string_lossy().to_lowercase();
     if to.exists() && !only_case_changes {
         return Err(already_exists(to));
     }

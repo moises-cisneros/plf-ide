@@ -52,10 +52,13 @@ fn parse_header(line: &str) -> Option<Diagnostic> {
     if line.starts_with(char::is_whitespace) {
         return None;
     }
-    let (marker, severity) = [(": error", Severity::Error), (": warning", Severity::Warning)]
-        .into_iter()
-        .filter_map(|(text, severity)| line.find(text).map(|at| ((at, text.len()), severity)))
-        .min_by_key(|((at, _), _)| *at)?;
+    let (marker, severity) = [
+        (": error", Severity::Error),
+        (": warning", Severity::Warning),
+    ]
+    .into_iter()
+    .filter_map(|(text, severity)| line.find(text).map(|at| ((at, text.len()), severity)))
+    .min_by_key(|((at, _), _)| *at)?;
     let (at, length) = marker;
     let (file, line_number, column, end_line, end_column) = parse_location(&line[..at])?;
     let rest = line[at + length..].trim_start_matches(':').trim();
@@ -125,13 +128,17 @@ mod tests {
 
     #[test]
     fn parses_a_column_span_with_a_windows_path() {
-        let output = "C:\\a b\\Main.hs:2:7-12: error: [GHC-83865]\n    * Couldn't match\n      more\n";
+        let output =
+            "C:\\a b\\Main.hs:2:7-12: error: [GHC-83865]\n    * Couldn't match\n      more\n";
 
         let found = parse_ghc(output);
 
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].file, PathBuf::from("C:\\a b\\Main.hs"));
-        assert_eq!((found[0].line, found[0].column, found[0].end_column), (2, 7, 13));
+        assert_eq!(
+            (found[0].line, found[0].column, found[0].end_column),
+            (2, 7, 13)
+        );
         assert_eq!(found[0].severity, Severity::Error);
         assert_eq!(found[0].message, "[GHC-83865]\n* Couldn't match\n  more");
     }
@@ -143,9 +150,15 @@ mod tests {
         let found = parse_ghc(output);
 
         assert_eq!(found.len(), 2);
-        assert_eq!((found[0].line, found[0].end_line, found[0].end_column), (3, 4, 10));
+        assert_eq!(
+            (found[0].line, found[0].end_line, found[0].end_column),
+            (3, 4, 10)
+        );
         assert_eq!(found[0].severity, Severity::Warning);
-        assert_eq!((found[1].line, found[1].column, found[1].end_column), (9, 2, 3));
+        assert_eq!(
+            (found[1].line, found[1].column, found[1].end_column),
+            (9, 2, 3)
+        );
         assert_eq!(found[1].message, "boom");
     }
 
