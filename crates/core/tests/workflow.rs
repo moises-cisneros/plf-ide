@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::path::Path;
+use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 use plf_core::process::{RunEvent, RunningProgram};
@@ -16,7 +17,13 @@ fn run_to_end(file: &Path, expression: &str, input: &[&str]) -> (String, Option<
     let work = tempfile::tempdir().unwrap();
     let language = language_for(file).unwrap();
     let plan = language
-        .prepare_run(file.parent().unwrap(), file, expression, work.path())
+        .prepare_run(
+            file.parent().unwrap(),
+            file,
+            expression,
+            work.path(),
+            &AtomicBool::new(false),
+        )
         .unwrap_or_else(|report| panic!("build failed: {}", report.raw));
     let (mut program, events) = RunningProgram::start(plan.command).unwrap();
     for line in input {
@@ -62,9 +69,12 @@ fn check_reports_type_errors_with_their_position() {
     write(&file, "f :: Int -> Int\nf x = x ++ 1\n");
     let work = tempfile::tempdir().unwrap();
 
-    let report = language_for(&file)
-        .unwrap()
-        .check(root.path(), &file, work.path());
+    let report = language_for(&file).unwrap().check(
+        root.path(),
+        &file,
+        work.path(),
+        &AtomicBool::new(false),
+    );
 
     assert!(!report.ok);
     let error = report
@@ -82,9 +92,12 @@ fn check_accepts_exercise_files_without_main_and_writes_nothing_beside_them() {
     write(&file, "doble :: Int -> Int\ndoble x = x * 2\n");
     let work = tempfile::tempdir().unwrap();
 
-    let report = language_for(&file)
-        .unwrap()
-        .check(root.path(), &file, work.path());
+    let report = language_for(&file).unwrap().check(
+        root.path(),
+        &file,
+        work.path(),
+        &AtomicBool::new(false),
+    );
 
     assert!(report.ok, "{}", report.raw);
     assert_eq!(fs::read_dir(root.path()).unwrap().count(), 1);
@@ -133,7 +146,7 @@ fn stop_ends_a_program_that_never_finishes() {
     let work = tempfile::tempdir().unwrap();
     let plan = language_for(&main)
         .unwrap()
-        .prepare_run(root.path(), &main, "", work.path())
+        .prepare_run(root.path(), &main, "", work.path(), &AtomicBool::new(false))
         .unwrap();
     let (mut program, events) = RunningProgram::start(plan.command).unwrap();
     events.recv_timeout(Duration::from_secs(30)).unwrap();
@@ -207,4 +220,77 @@ fn formats_haskell_and_reports_syntax_errors() {
 
     assert_eq!(formatted, "main = do\n  putStrLn \"¡Hola!\"\n");
     assert!(language.format(&file, "main = (\n").is_err());
+}
+
+#[test]
+fn evaluates_an_expression_in_files_that_also_define_main() {
+    for header in ["", "module Main where\n", "module Clase where\n"] {
+        let root = tempfile::tempdir().unwrap();
+        let file = root.path().join("Clase.hs");
+        write(
+            &file,
+            &format!("{header}doble x = x * 2\nmain :: IO ()\nmain = putStrLn \"main\"\n"),
+        );
+
+        let (output, _) = run_to_end(&file, "doble 5", &[]);
+
+        assert_eq!(output, "10\n", "header: {header:?}");
+    }
+}
+
+#[test]
+fn builds_hierarchical_modules_from_any_depth() {
+    let root = tempfile::tempdir().unwrap();
+    let folder = root.path().join("src").join("A");
+    fs::create_dir_all(&folder).unwrap();
+    write(&folder.join("C.hs"), "module A.C where\nvalor = 7\n");
+    let file = folder.join("B.hs");
+    write(&file, "module A.B where\nimport A.C\ndoble = valor * 2\n");
+
+    let (output, _) = run_to_end(&file, "doble", &[]);
+
+    assert_eq!(output, "14\n");
+}
+
+#[test]
+fn runs_a_module_whose_body_is_indented() {
+    let root = tempfile::tempdir().unwrap();
+    let file = root.path().join("Foo.hs");
+    write(
+        &file,
+        "module Foo where\n  main :: IO ()\n  main = putStrLn \"ok\"\n",
+    );
+
+    let (output, _) = run_to_end(&file, "", &[]);
+
+    assert_eq!(output, "ok\n");
+}
+
+#[test]
+fn a_cancelled_build_stops_the_compiler() {
+    let root = tempfile::tempdir().unwrap();
+    let main = root.path().join("Main.hs");
+    write(&main, "main = pure ()\n");
+    let work = tempfile::tempdir().unwrap();
+
+    let report =
+        language_for(&main)
+            .unwrap()
+            .check(root.path(), &main, work.path(), &AtomicBool::new(true));
+
+    assert!(!report.ok);
+    assert!(report.raw.contains("cancelled"), "{}", report.raw);
+}
+
+#[cfg(windows)]
+#[test]
+fn paths_match_ignoring_case_and_separators() {
+    let tab = Path::new("D:\\Proj\\src\\Main.hs");
+
+    assert!(project::same_path(tab, Path::new("d:/proj/SRC/main.hs")));
+    assert_eq!(
+        project::relative_to(tab, Path::new("d:\\proj")),
+        Some("src\\Main.hs".into())
+    );
+    assert_eq!(project::relative_to(tab, Path::new("d:\\pro")), None);
 }

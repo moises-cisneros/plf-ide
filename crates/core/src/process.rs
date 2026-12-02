@@ -2,6 +2,7 @@
 
 use std::io::{self, Read, Write};
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -25,11 +26,12 @@ pub struct Captured {
     pub stderr: String,
 }
 
-/// Runs a tool to completion, killing it after `timeout`.
+/// Runs a tool to completion, killing it after `timeout` or once `cancel` is set.
 pub fn capture(
     command: &mut Command,
     input: Option<&str>,
     timeout: Duration,
+    cancel: &AtomicBool,
 ) -> io::Result<Captured> {
     hide_console(command)
         .stdin(if input.is_some() {
@@ -55,6 +57,11 @@ pub fn capture(
     let status = loop {
         if let Some(status) = child.try_wait()? {
             break status;
+        }
+        if cancel.load(Ordering::Relaxed) {
+            child.kill()?;
+            child.wait()?;
+            return Err(io::Error::new(io::ErrorKind::Interrupted, "cancelled"));
         }
         if started.elapsed() > timeout {
             child.kill()?;

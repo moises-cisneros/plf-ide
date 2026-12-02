@@ -3,13 +3,17 @@
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::TryRecvError;
+use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gpui_kit::component::highlighter::{Diagnostic as Underline, DiagnosticSeverity};
 use gpui_kit::component::input::Position;
 use gpui_kit::*;
+use plf_core::diagnostics::char_column;
 use plf_core::process::{RunEvent, RunningProgram};
+use plf_core::project::same_path;
 use plf_core::{language_for, CheckReport, Diagnostic, Severity};
 
 use crate::ide::{file_name, Ide, Panel};
@@ -58,7 +62,9 @@ pub fn remove_old_builds() {
 impl Ide {
     /// Ctrl+S: write the active file and compile it.
     pub fn save(&mut self, cx: &mut Context<Self>) {
-        let Some(index) = self.active else { return };
+        let Some(index) = self.active else {
+            return self.report("Open a file to save it.", cx);
+        };
         if self.write_tab(index, cx) {
             self.refresh_tree(cx);
             self.check(index, cx);
@@ -92,7 +98,7 @@ impl Ide {
         let project = self.project.clone();
         let task = cx.background_executor().spawn(async move {
             let work = check_dir(&file).join(id.to_string());
-            let report = language.check(&project, &file, &work);
+            let report = language.check(&project, &file, &work, &AtomicBool::new(false));
             // Only scratch output; the next launch removes leftovers.
             let _ = std::fs::remove_dir_all(&work);
             report
@@ -136,13 +142,13 @@ impl Ide {
     /// Stores the diagnostics of a tab and underlines those of its file.
     fn set_diagnostics(&mut self, index: usize, found: Vec<Diagnostic>, cx: &mut Context<Self>) {
         let tab = &mut self.tabs[index];
+        let source = tab.editor.read(cx).value();
         let underlines: Vec<Underline> = found
             .iter()
             .filter(|d| same_file(&self.project, &d.file, &tab.document.path))
             .map(|d| {
-                let start = Position::new(d.line.saturating_sub(1), d.column.saturating_sub(1));
-                let end =
-                    Position::new(d.end_line.saturating_sub(1), d.end_column.saturating_sub(1));
+                let start = position(&source, d.line, d.column);
+                let end = position(&source, d.end_line, d.end_column);
                 let severity = match d.severity {
                     Severity::Error => DiagnosticSeverity::Error,
                     Severity::Warning => DiagnosticSeverity::Warning,
@@ -179,12 +185,10 @@ impl Ide {
             None => self.open_file(&path, window, cx),
         }
         if let Some(tab) = self.active_tab() {
-            let position = Position::new(
-                problem.line.saturating_sub(1),
-                problem.column.saturating_sub(1),
-            );
+            let source = tab.editor.read(cx).value();
+            let target = position(&source, problem.line, problem.column);
             tab.editor.update(cx, |editor, cx| {
-                editor.set_cursor_position(position, window, cx)
+                editor.set_cursor_position(target, window, cx)
             });
         }
     }
@@ -224,28 +228,30 @@ impl Ide {
         cx.notify();
 
         let project = self.project.clone();
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.cancel = Arc::clone(&cancel);
         let expression = self.expression.read(cx).value().to_string();
         let task = cx.background_executor().spawn(async move {
             let work = new_run_dir();
             // Checking first gives positions that refer to the user's file.
-            let report = language.check(&project, &file, &work.join("check"));
-            if !report.ok {
-                return (report, None);
+            let report = language.check(&project, &file, &work.join("check"), &cancel);
+            let plan = report
+                .ok
+                .then(|| language.prepare_run(&project, &file, &expression, &work, &cancel));
+            if cancel.load(Ordering::Relaxed) {
+                // Only scratch output; the next launch removes leftovers.
+                let _ = std::fs::remove_dir_all(&work);
             }
-            match language.prepare_run(&project, &file, &expression, &work) {
-                Ok(plan) => (report, Some(Ok(plan))),
-                Err(failure) => (report, Some(Err(failure))),
-            }
+            (report, plan)
         });
         cx.spawn(async move |ide, cx| {
             let (report, plan) = task.await;
             let started = ide.update(cx, |ide, cx| {
-                ide.building = false;
+                // A cancelled build must not touch the state of a newer one.
                 if ide.run_id != id {
-                    ide.status = "Run cancelled".into();
-                    cx.notify();
                     return None;
                 }
+                ide.building = false;
                 let raw = report.raw.clone();
                 ide.show_report(check_id, report, cx);
                 match plan {
@@ -325,6 +331,8 @@ impl Ide {
             return;
         }
         self.run_id += 1;
+        self.cancel.store(true, Ordering::Relaxed);
+        self.building = false;
         self.program = None;
         self.append_console("\n[Program stopped]\n");
         self.status = "Stopped".into();
@@ -355,7 +363,9 @@ impl Ide {
     }
 
     pub fn format(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(tab) = self.active_tab() else { return };
+        let Some(tab) = self.active_tab() else {
+            return self.report("Open a file to format it.", cx);
+        };
         let file = tab.document.path.clone();
         let editor = tab.editor.clone();
         let Some(language) = language_for(&file) else {
@@ -404,15 +414,14 @@ fn verbatim(message: &str) -> String {
     format!("```text\n{message}\n```")
 }
 
-/// GHC may report a path relative to the project or with other separators.
+/// Editor position of a 1-based GHC line and column.
+fn position(source: &str, line: u32, column: u32) -> Position {
+    let row = line.saturating_sub(1);
+    let text = source.split('\n').nth(row as usize).unwrap_or_default();
+    Position::new(row, char_column(text, column))
+}
+
+/// GHC may report a path relative to the project.
 fn same_file(project: &Path, reported: &Path, open: &Path) -> bool {
-    let normalize = |path: &Path| {
-        let full = if path.is_absolute() {
-            path.to_path_buf()
-        } else {
-            project.join(path)
-        };
-        full.to_string_lossy().replace('\\', "/").to_lowercase()
-    };
-    normalize(reported) == normalize(open)
+    same_path(&project.join(reported), open)
 }

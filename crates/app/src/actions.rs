@@ -37,6 +37,7 @@ pub const SHORTCUTS: &[(&str, &str)] = &[
     ("Ctrl+W", "Close tab"),
     ("Ctrl+Tab", "Next tab"),
     ("F2", "Rename selected file"),
+    ("Ctrl+Shift+Delete", "Delete selected file"),
     ("Ctrl+F", "Find in file"),
     ("Ctrl+Z / Ctrl+Y", "Undo / redo"),
     ("F1", "Show shortcuts"),
@@ -56,6 +57,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-w", CloseTab, None),
         KeyBinding::new("ctrl-tab", NextTab, None),
         KeyBinding::new("f2", RenameEntry, None),
+        KeyBinding::new("ctrl-shift-delete", DeleteEntry, None),
         KeyBinding::new("f1", ShowHelp, None),
     ]);
 }

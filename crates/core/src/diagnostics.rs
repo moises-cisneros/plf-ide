@@ -48,6 +48,26 @@ pub fn parse_ghc(output: &str) -> Vec<Diagnostic> {
     found
 }
 
+/// Converts a 1-based GHC column, which expands tabs to stops of 8, into the
+/// 0-based character index inside `line`.
+pub fn char_column(line: &str, column: u32) -> u32 {
+    let target = column.saturating_sub(1);
+    let mut visual = 0;
+    let mut index = 0;
+    for c in line.chars() {
+        if visual >= target {
+            return index;
+        }
+        visual = if c == '\t' {
+            (visual / 8 + 1) * 8
+        } else {
+            visual + 1
+        };
+        index += 1;
+    }
+    index + target.saturating_sub(visual)
+}
+
 fn parse_header(line: &str) -> Option<Diagnostic> {
     if line.starts_with(char::is_whitespace) {
         return None;
@@ -160,6 +180,14 @@ mod tests {
             (9, 2, 3)
         );
         assert_eq!(found[1].message, "boom");
+    }
+
+    #[test]
+    fn maps_columns_after_tabs_to_characters() {
+        assert_eq!(char_column("f x =\t x ++ 1", 10), 7);
+        assert_eq!(char_column("\tx", 9), 1);
+        assert_eq!(char_column("abc", 3), 2);
+        assert_eq!(char_column("abc", 5), 4);
     }
 
     #[test]

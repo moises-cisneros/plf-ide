@@ -21,7 +21,7 @@ impl Ide {
     /// Folder where new files and folders are proposed.
     fn target_folder(&self, cx: &App) -> PathBuf {
         match self.selected_path(cx) {
-            Some(path) if path.starts_with(&self.project) => {
+            Some(path) if project::relative_to(&path, &self.project).is_some() => {
                 if path.is_dir() {
                     path
                 } else {
@@ -117,7 +117,9 @@ impl Ide {
             window,
             cx,
             |ide, path, window, cx| {
-                ide.start_project(path, window, cx);
+                ide.leave_project(window, cx, move |ide, window, cx| {
+                    ide.start_project(path, window, cx)
+                });
             },
         );
     }
@@ -130,8 +132,50 @@ impl Ide {
 
     pub fn choose_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.ask_existing_path(true, window, cx, |ide, path, window, cx| {
-            ide.open_project(path, window, cx);
+            ide.leave_project(window, cx, move |ide, window, cx| {
+                ide.open_project(path, window, cx)
+            });
         });
+    }
+
+    /// Closes every tab before another project is opened, asking first when
+    /// there are unsaved changes.
+    fn leave_project(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        let unsaved = self.tabs.iter().filter(|tab| tab.dirty).count();
+        if unsaved == 0 {
+            self.close_all(window, cx);
+            return then(self, window, cx);
+        }
+        let answer = window.prompt(
+            PromptLevel::Warning,
+            &format!("Save changes to {unsaved} file(s) before leaving the project?"),
+            None,
+            &["Save all", "Discard", "Cancel"],
+            cx,
+        );
+        cx.spawn_in(window, async move |ide, cx| {
+            let Ok(choice) = answer.await else { return };
+            let _ = ide.update_in(cx, |ide, window, cx| {
+                if choice == 1 || (choice == 0 && ide.write_all(cx)) {
+                    ide.close_all(window, cx);
+                    then(ide, window, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn close_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.stop(cx);
+        self.tabs.clear();
+        self.active = None;
+        self.focus.focus(window, cx);
+        cx.notify();
     }
 
     /// Writes one tab to disk. Returns `false` and reports on failure.
@@ -220,7 +264,10 @@ impl Ide {
     }
 
     pub fn rename_entry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(from) = self.selected_path(cx).filter(|path| *path != self.project) else {
+        let Some(from) = self
+            .selected_path(cx)
+            .filter(|path| !project::same_path(path, &self.project))
+        else {
             return self.report("Select a file or folder to rename.", cx);
         };
         let folder = from
@@ -235,7 +282,7 @@ impl Ide {
             match project::rename(&from, &to) {
                 Ok(()) => {
                     for tab in &mut ide.tabs {
-                        if let Ok(rest) = tab.document.path.strip_prefix(&from) {
+                        if let Some(rest) = project::relative_to(&tab.document.path, &from) {
                             tab.document.path = if rest.as_os_str().is_empty() {
                                 to.clone()
                             } else {
@@ -251,13 +298,16 @@ impl Ide {
     }
 
     pub fn delete_entry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(path) = self.selected_path(cx).filter(|path| *path != self.project) else {
+        let Some(path) = self
+            .selected_path(cx)
+            .filter(|path| !project::same_path(path, &self.project))
+        else {
             return self.report("Select a file or folder to delete.", cx);
         };
         let unsaved = self
             .tabs
             .iter()
-            .any(|tab| tab.dirty && tab.document.path.starts_with(&path));
+            .any(|tab| tab.dirty && project::relative_to(&tab.document.path, &path).is_some());
         let detail = if unsaved {
             "It has unsaved changes that will be lost. The saved version goes to the recycle bin."
         } else {
@@ -274,19 +324,18 @@ impl Ide {
             if !matches!(answer.await, Ok(0)) {
                 return;
             }
-            let _ = ide.update_in(cx, |ide, window, cx| match project::delete(&path) {
-                Ok(()) => {
-                    while let Some(index) = ide
-                        .tabs
-                        .iter()
-                        .position(|tab| tab.document.path.starts_with(&path))
-                    {
-                        ide.remove_tab(index, window, cx);
+            let _ =
+                ide.update_in(cx, |ide, window, cx| match project::delete(&path) {
+                    Ok(()) => {
+                        while let Some(index) = ide.tabs.iter().position(|tab| {
+                            project::relative_to(&tab.document.path, &path).is_some()
+                        }) {
+                            ide.remove_tab(index, window, cx);
+                        }
+                        ide.refresh_tree(cx);
                     }
-                    ide.refresh_tree(cx);
-                }
-                Err(error) => ide.report(format!("Cannot delete: {error}"), cx),
-            });
+                    Err(error) => ide.report(format!("Cannot delete: {error}"), cx),
+                });
         })
         .detach();
     }

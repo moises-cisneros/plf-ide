@@ -40,6 +40,7 @@ On first launch the IDE creates `%USERPROFILE%\PLF-Projects\hello-world` with a
 | Ctrl+O / Ctrl+Shift+O | Open file / open folder |
 | Ctrl+W / Ctrl+Tab | Close tab / next tab |
 | F2 | Rename the selected file or folder |
+| Ctrl+Shift+Delete | Delete the selected file or folder |
 | Ctrl+F | Find in file |
 | F1 | Show shortcuts |
 

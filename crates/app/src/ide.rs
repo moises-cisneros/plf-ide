@@ -2,6 +2,8 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
 
 use gpui_kit::component::input::{EditorState, InputEvent, InputState, TabSize};
 use gpui_kit::component::tree::{TreeEvent, TreeItem, TreeState};
@@ -44,6 +46,8 @@ pub struct Ide {
     pub program: Option<RunningProgram>,
     pub building: bool,
     pub run_id: u64,
+    /// Stops the compiler of the build in progress.
+    pub cancel: Arc<AtomicBool>,
     pub next_check_id: u64,
     pub focus: FocusHandle,
     _subscriptions: Vec<Subscription>,
@@ -96,6 +100,7 @@ impl Ide {
             program: None,
             building: false,
             run_id: 0,
+            cancel: Arc::default(),
             next_check_id: 0,
             focus,
             _subscriptions: subscriptions,
@@ -172,12 +177,20 @@ impl Ide {
             .iter()
             .map(|entry| tree_item(entry, &self.expanded))
             .collect();
-        self.tree.update(cx, |tree, cx| tree.set_items(items, cx));
+        self.tree.update(cx, |tree, cx| {
+            let selected = tree.selected_item().map(|item| item.id.clone());
+            tree.set_items(items, cx);
+            if let Some(id) = selected {
+                let index = tree.index_of(&id);
+                tree.set_selected_index(index, cx);
+            }
+        });
         cx.notify();
     }
 
     pub fn open_file(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(index) = self.tabs.iter().position(|tab| tab.document.path == path) {
+        let open = |tab: &Tab| project::same_path(&tab.document.path, path);
+        if let Some(index) = self.tabs.iter().position(open) {
             self.activate(index, window, cx);
             return;
         }

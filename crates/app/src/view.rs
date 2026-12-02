@@ -148,10 +148,11 @@ impl Ide {
                         .pl(px(8. + 14. * entry.depth() as f32))
                         .text_sm()
                         .child(format!("{marker}{}", item.label))
-                        .on_click(move |_, window, cx| {
-                            if !is_folder {
+                        // Folders keep the tree's own click, which expands them.
+                        .when(!is_folder, |row| {
+                            row.on_click(move |_, window, cx| {
                                 ide.update(cx, |ide, cx| ide.open_file(&path, window, cx));
-                            }
+                            })
                         })
                 },
             )))

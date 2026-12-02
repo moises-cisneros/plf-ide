@@ -155,6 +155,29 @@ pub fn delete(path: &Path) -> io::Result<()> {
     trash::delete(path).map_err(io::Error::other)
 }
 
+/// The part of `path` below `folder`, comparing names as the file system does
+/// (ignoring case on Windows).
+pub fn relative_to(path: &Path, folder: &Path) -> Option<PathBuf> {
+    let mut parts = path.components();
+    for expected in folder.components() {
+        let part = parts.next()?;
+        let same = if cfg!(windows) {
+            part.as_os_str().to_string_lossy().to_lowercase()
+                == expected.as_os_str().to_string_lossy().to_lowercase()
+        } else {
+            part == expected
+        };
+        if !same {
+            return None;
+        }
+    }
+    Some(parts.as_path().to_path_buf())
+}
+
+pub fn same_path(first: &Path, second: &Path) -> bool {
+    relative_to(first, second).is_some_and(|rest| rest.as_os_str().is_empty())
+}
+
 fn already_exists(path: &Path) -> io::Error {
     io::Error::new(
         io::ErrorKind::AlreadyExists,

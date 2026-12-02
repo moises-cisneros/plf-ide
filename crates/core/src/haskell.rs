@@ -5,6 +5,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use crate::diagnostics::{parse_ghc, Severity};
@@ -35,7 +36,13 @@ impl Language for Haskell {
         "Main.hs"
     }
 
-    fn check(&self, project_root: &Path, file: &Path, work_dir: &Path) -> CheckReport {
+    fn check(
+        &self,
+        project_root: &Path,
+        file: &Path,
+        work_dir: &Path,
+        cancel: &AtomicBool,
+    ) -> CheckReport {
         let source = match fs::read_to_string(file) {
             Ok(source) => source,
             Err(error) => return CheckReport::failure(format!("Cannot read file: {error}")),
@@ -44,7 +51,7 @@ impl Language for Haskell {
             return CheckReport::failure(format!("Cannot create build folder: {error}"));
         }
 
-        let mut command = ghc(project_root, file);
+        let mut command = ghc(project_root, file, &source);
         command
             .args(["-fno-code", "-Wall", "-outputdir"])
             .arg(work_dir);
@@ -53,7 +60,7 @@ impl Language for Haskell {
             command.args(["-main-is", "PlfNoMain.main"]);
         }
         command.arg(file);
-        compile(&mut command)
+        compile(&mut command, cancel)
     }
 
     fn prepare_run(
@@ -62,6 +69,7 @@ impl Language for Haskell {
         file: &Path,
         expression: &str,
         work_dir: &Path,
+        cancel: &AtomicBool,
     ) -> Result<RunPlan, CheckReport> {
         let source = fs::read_to_string(file)
             .map_err(|error| CheckReport::failure(format!("Cannot read file: {error}")))?;
@@ -80,15 +88,21 @@ impl Language for Haskell {
             .map_err(|error| CheckReport::failure(format!("Cannot prepare the build: {error}")))?;
 
         let executable = work_dir.join(format!("program{}", env::consts::EXE_SUFFIX));
-        let mut command = ghc(project_root, file);
+        let mut command = ghc(project_root, file, &source);
         command
-            .args(["-O0", "--make", "-main-is", "PlfRunner.main", "-outputdir"])
+            .args([
+                "-O0",
+                "--make",
+                "-main-is",
+                "PlfRunner.plfMain",
+                "-outputdir",
+            ])
             .arg(work_dir.join("out"))
             .arg("-o")
             .arg(&executable)
             .arg(&runner)
             .arg(&target);
-        let report = compile(&mut command);
+        let report = compile(&mut command, cancel);
         if !report.ok {
             return Err(report);
         }
@@ -107,7 +121,8 @@ impl Language for Haskell {
             .arg("--stdin-input-file")
             .arg(file)
             .current_dir(parent_of(file));
-        let result = capture(&mut command, Some(source), FORMAT_TIMEOUT)
+        let never = AtomicBool::new(false);
+        let result = capture(&mut command, Some(source), FORMAT_TIMEOUT, &never)
             .map_err(|error| format!("Formatter failed: {error}"))?;
         if result.status.success() {
             Ok(result.stdout.replace("\r\n", "\n"))
@@ -118,7 +133,7 @@ impl Language for Haskell {
 }
 
 /// `PLF_GHC` overrides the compiler found on `PATH`.
-fn ghc(project_root: &Path, file: &Path) -> Command {
+fn ghc(project_root: &Path, file: &Path, source: &str) -> Command {
     let mut command = Command::new(env::var_os("PLF_GHC").unwrap_or_else(|| "ghc".into()));
     command
         .env("GHC_CHARENC", "UTF-8")
@@ -130,7 +145,22 @@ fn ghc(project_root: &Path, file: &Path) -> Command {
         .arg(include_flag(&parent_of(file)))
         .arg(include_flag(project_root))
         .current_dir(project_root);
+    if let Some(root) = module_name(source).and_then(|module| source_root(file, &module)) {
+        command.arg(include_flag(&root));
+    }
     command
+}
+
+/// For `module A.B` stored in `<root>/A/B.hs`, returns `<root>`.
+fn source_root(file: &Path, module: &str) -> Option<PathBuf> {
+    let mut folder = file.with_extension("");
+    for part in module.rsplit('.') {
+        if folder.file_name()?.to_str()? != part {
+            return None;
+        }
+        folder.pop();
+    }
+    Some(folder)
 }
 
 fn include_flag(directory: &Path) -> std::ffi::OsString {
@@ -139,8 +169,8 @@ fn include_flag(directory: &Path) -> std::ffi::OsString {
     flag
 }
 
-fn compile(command: &mut Command) -> CheckReport {
-    match capture(command, None, COMPILE_TIMEOUT) {
+fn compile(command: &mut Command, cancel: &AtomicBool) -> CheckReport {
+    match capture(command, None, COMPILE_TIMEOUT, cancel) {
         Ok(result) => {
             let raw = format!("{}{}", result.stderr, result.stdout).replace('\r', "");
             let diagnostics = parse_ghc(&raw);
@@ -192,12 +222,12 @@ fn runner_source(module: &str, expression: &str) -> String {
         (format!("import {module}"), format!("print ({expression})"))
     };
     format!(
-        "module PlfRunner (main) where\n\
+        "module PlfRunner (plfMain) where\n\
          import qualified System.IO as PlfIO\n\
          import qualified GHC.IO.Encoding as PlfEncoding\n\
          {import}\n\
-         main :: IO ()\n\
-         main = do\n\
+         plfMain :: IO ()\n\
+         plfMain = do\n\
          \x20 PlfEncoding.setLocaleEncoding PlfIO.utf8\n\
          \x20 mapM_ (`PlfIO.hSetEncoding` PlfIO.utf8) [PlfIO.stdin, PlfIO.stdout, PlfIO.stderr]\n\
          \x20 PlfIO.hSetBuffering PlfIO.stdout PlfIO.NoBuffering\n\
@@ -256,10 +286,32 @@ fn without_comments(source: &str) -> String {
 }
 
 fn defines_main(source: &str) -> bool {
-    without_comments(source).lines().any(|line| {
-        line.strip_prefix("main")
+    let code = without_comments(source);
+    let lines: Vec<&str> = code.lines().collect();
+    // Top-level declarations share the indentation of the first one, which
+    // follows the `where` of the module header when there is one.
+    let body = match lines.iter().position(|line| line.starts_with("module ")) {
+        Some(header) => lines[header..]
+            .iter()
+            .position(|line| has_word(line, "where"))
+            .map_or(lines.len(), |end| header + end + 1),
+        None => 0,
+    };
+    let declarations = &lines[body..];
+    let Some(first) = declarations.iter().find(|line| !line.trim().is_empty()) else {
+        return false;
+    };
+    let indent = &first[..first.len() - first.trim_start().len()];
+    declarations.iter().any(|line| {
+        line.strip_prefix(indent)
+            .and_then(|line| line.strip_prefix("main"))
             .is_some_and(|rest| rest.is_empty() || rest.starts_with([' ', '\t', ':', '=']))
     })
+}
+
+fn has_word(line: &str, word: &str) -> bool {
+    line.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '\''))
+        .any(|part| part == word)
 }
 
 fn module_name(source: &str) -> Option<String> {

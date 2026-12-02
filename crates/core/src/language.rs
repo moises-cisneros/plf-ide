@@ -5,6 +5,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::AtomicBool;
 
 use crate::diagnostics::Diagnostic;
 
@@ -46,7 +47,14 @@ pub trait Language: Send + Sync {
     /// Name of the entry file created inside a new project.
     fn entry_file(&self) -> &'static str;
 
-    fn check(&self, project_root: &Path, file: &Path, work_dir: &Path) -> CheckReport;
+    /// Setting `cancel` stops the compiler.
+    fn check(
+        &self,
+        project_root: &Path,
+        file: &Path,
+        work_dir: &Path,
+        cancel: &AtomicBool,
+    ) -> CheckReport;
 
     /// Builds the program for `file`. With a non-empty `expression` the
     /// program prints that expression instead of running `main`.
@@ -56,6 +64,7 @@ pub trait Language: Send + Sync {
         file: &Path,
         expression: &str,
         work_dir: &Path,
+        cancel: &AtomicBool,
     ) -> Result<RunPlan, CheckReport>;
 
     /// Returns the formatted version of `source`.
