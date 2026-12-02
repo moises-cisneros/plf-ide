@@ -1,0 +1,9 @@
+[workspace]
+resolver = "2"
+members = ["crates/core", "crates/app"]
+
+[profile.release]
+strip = true
+
+[profile.dev]
+debug = 0

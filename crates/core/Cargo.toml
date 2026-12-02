@@ -1,0 +1,11 @@
+[package]
+name = "plf-core"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[dependencies]
+trash = "5.4"
+
+[dev-dependencies]
+tempfile = "3"
