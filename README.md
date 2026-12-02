@@ -42,6 +42,7 @@ On first launch the IDE creates `%USERPROFILE%\PLF-Projects\hello-world` with a
 | F2 | Rename the selected file or folder |
 | Ctrl+Shift+Delete | Delete the selected file or folder |
 | Ctrl+F | Find in file |
+| Ctrl+Z / Ctrl+Y | Undo / redo |
 | F1 | Show shortcuts |
 
 Deleting from the tree moves the item to the recycle bin.
@@ -54,7 +55,8 @@ Deleting from the tree moves the item to the recycle bin.
 ## Development
 
 ```powershell
-cargo test          # the workflow tests need GHC and the formatter
+cargo test --release                      # the workflow tests need GHC and Ormolu
+cargo clippy --release --all-targets
 cargo run -p plf-ide
 ```
 
@@ -62,8 +64,15 @@ cargo run -p plf-ide
 language implements the `Language` trait in `crates/core/src/language.rs`, gets
 listed in `LANGUAGES`, and registers its highlighter in `crates/app/src/main.rs`.
 
+Project notes for contributors and coding agents (layout, gotchas, status) are
+in [`AGENTS.md`](AGENTS.md).
+
 ## Limits
 
 No autocompletion or hover types (Haskell Language Server is not integrated),
 and no Cabal/Stack dependency management: programs use the packages that ship
 with GHC. Files changed outside the IDE are not reloaded automatically.
+
+## License
+
+[MIT](LICENSE)
