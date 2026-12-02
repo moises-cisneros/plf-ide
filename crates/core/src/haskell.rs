@@ -113,9 +113,8 @@ impl Language for Haskell {
     }
 
     fn format(&self, file: &Path, source: &str) -> Result<String, String> {
-        let formatter = find_formatter().ok_or_else(|| {
-            "No formatter found. Run tools/plf-ide/install.ps1 to install Ormolu.".to_string()
-        })?;
+        let formatter = find_formatter()
+            .ok_or_else(|| "No formatter found. Run install.ps1 to install Ormolu.".to_string())?;
         let mut command = Command::new(formatter);
         command
             .arg("--stdin-input-file")

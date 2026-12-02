@@ -12,7 +12,7 @@ with [GPUI Kit](https://gpui-kit.com); no browser or webview.
 ## Install
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File tools\plf-ide\install.ps1
+powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
 This downloads the [Ormolu](https://github.com/tweag/ormolu) formatter
@@ -54,7 +54,6 @@ Deleting from the tree moves the item to the recycle bin.
 ## Development
 
 ```powershell
-cd tools\plf-ide
 cargo test          # the workflow tests need GHC and the formatter
 cargo run -p plf-ide
 ```

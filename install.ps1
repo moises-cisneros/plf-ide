@@ -1,5 +1,5 @@
 # Builds PLF IDE, installs the Haskell formatter and creates shortcuts.
-# Usage: powershell -ExecutionPolicy Bypass -File tools\plf-ide\install.ps1
+# Usage: powershell -ExecutionPolicy Bypass -File .\install.ps1
 param([switch]$NoShortcuts)
 
 $ErrorActionPreference = 'Stop'
