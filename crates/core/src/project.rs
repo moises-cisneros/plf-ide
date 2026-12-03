@@ -92,6 +92,12 @@ impl Document {
         text != self.text || matches!(self.path.try_exists(), Ok(false))
     }
 
+    /// Whether `text` holds work of the user's. Unlike
+    /// `has_unsaved_changes`, deleting the file does not make it edited.
+    pub fn is_edited(&self, text: &str) -> bool {
+        text != self.text
+    }
+
     /// The file was deleted and `text` is still what it held: writing it
     /// would only undo the deletion, so it needs an explicit save.
     pub fn is_untouched_deletion(&self, text: &str) -> bool {

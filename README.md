@@ -48,7 +48,7 @@ On first launch the IDE creates `%USERPROFILE%\PLF-Projects\hello-world` with a
 | F1 | Show shortcuts |
 
 Deleting from the tree moves the item to the recycle bin. A renamed file keeps
-its extension unless you type a new one.
+its extension unless you type a new one, and the status bar says so.
 
 When another program changes an open file, the IDE reloads it if you have no
 unsaved changes and asks which version to keep if you do. It checks when the

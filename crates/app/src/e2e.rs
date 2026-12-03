@@ -311,3 +311,97 @@ fn running_a_file_deleted_outside_asks_to_save_it_first(cx: &mut TestAppContext)
     assert!(!window.path("Main.hs").exists());
     assert!(window.console().contains("Save it (Ctrl+S) to restore it"));
 }
+
+impl Window<'_> {
+    fn status(&mut self) -> String {
+        self.ide.read_with(self.cx, |ide, _| ide.status.to_string())
+    }
+}
+
+#[gpui::test]
+fn overwriting_an_outside_change_also_compiles(cx: &mut TestAppContext) {
+    let mut window = open(HELLO, cx);
+    window.type_text("-- mine\n");
+    fs::write(window.path("Main.hs"), "-- outside\n").unwrap();
+
+    window.press("ctrl-s");
+    window.answer("Overwrite");
+
+    assert!(
+        window.status().contains("compiled OK"),
+        "{}",
+        window.status()
+    );
+}
+
+#[gpui::test]
+fn an_unedited_file_that_comes_back_changed_just_reloads(cx: &mut TestAppContext) {
+    let mut window = open(HELLO, cx);
+    fs::remove_file(window.path("Main.hs")).unwrap();
+    window.refocus();
+
+    fs::write(window.path("Main.hs"), "-- another branch\n").unwrap();
+    window.refocus();
+
+    assert!(!window.cx.has_pending_prompt());
+    assert_eq!(window.editor_text(), "-- another branch\n");
+    assert!(!window.dirty());
+}
+
+#[gpui::test]
+fn a_check_started_before_a_reload_is_discarded(cx: &mut TestAppContext) {
+    let mut window = open(HELLO, cx);
+    let file = window.path("Main.hs");
+
+    window.cx.update(|handle, cx| {
+        window.ide.update(cx, |ide, cx| {
+            ide.save(handle, cx);
+            fs::write(&file, "-- outside\n").unwrap();
+            ide.sync_with_disk(handle, cx);
+        });
+    });
+    window.cx.run_until_parked();
+
+    assert!(
+        window.status().starts_with("Reloaded"),
+        "{}",
+        window.status()
+    );
+}
+
+#[gpui::test]
+fn keeping_the_extension_on_rename_is_announced(cx: &mut TestAppContext) {
+    let mut window = open(HELLO, cx);
+
+    window.press("f2");
+    window.choose_path(|folder| folder.join("Main"));
+    assert!(
+        window.status().contains("Kept the .hs extension"),
+        "{}",
+        window.status()
+    );
+
+    window.press("f2");
+    window.choose_path(|folder| folder.join("Greeting"));
+    assert!(
+        window.status().contains("Kept the .hs extension"),
+        "{}",
+        window.status()
+    );
+    assert!(window.path("Greeting.hs").is_file());
+}
+
+#[gpui::test]
+fn an_edited_file_that_comes_back_changed_still_asks(cx: &mut TestAppContext) {
+    let mut window = open(HELLO, cx);
+    window.type_text("-- mine\n");
+    fs::remove_file(window.path("Main.hs")).unwrap();
+    window.refocus();
+
+    fs::write(window.path("Main.hs"), "-- another branch\n").unwrap();
+    window.refocus();
+    window.answer("Cancel");
+
+    assert!(window.editor_text().starts_with("-- mine\n"));
+    assert_eq!(read(&window.path("Main.hs")), "-- another branch\n");
+}

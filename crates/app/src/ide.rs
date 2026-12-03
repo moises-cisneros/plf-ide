@@ -260,7 +260,9 @@ impl Ide {
         for index in 0..self.tabs.len() {
             let tab = &self.tabs[index];
             let name = file_name(&tab.document.path);
-            match project::sync_action(tab.document.disk_state(), tab.dirty) {
+            // A tab that is only unsaved because its file vanished can reload.
+            let edited = tab.document.is_edited(&tab.editor.read(cx).value());
+            match project::sync_action(tab.document.disk_state(), edited) {
                 SyncAction::Nothing => {
                     // A file that was deleted may be back.
                     let text = tab.editor.read(cx).value();
@@ -308,6 +310,8 @@ impl Ide {
         tab.document = found;
         tab.dirty = false;
         tab.declined = None;
+        // A check still running was started for the old content.
+        tab.check_id = 0;
         // Positions of old problems no longer match.
         tab.diagnostics.clear();
         tab.editor.update(cx, |editor, cx| {

@@ -22,7 +22,11 @@ the [roadmap](docs/roadmap.md).
 ### Fixed
 
 - Saving no longer overwrites a change made outside the IDE.
-- A file renamed without typing an extension keeps it, so it can still be run.
+- A file renamed without typing an extension keeps it, so it can still be run,
+  and the IDE says so.
+- Overwriting an outside change also compiles.
+- A file that comes back after being deleted reloads when you had not edited it.
+- A check started before a reload no longer marks the new content.
 
 ### Design
 

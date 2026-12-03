@@ -225,6 +225,9 @@ impl Ide {
                                 tab.dirty = false;
                                 tab.declined = None;
                                 ide.status = "Saved over the outside change".into();
+                                // Saving includes compiling.
+                                ide.refresh_tree(cx);
+                                ide.check(index, cx);
                             }
                             // The user has not seen this version: ask again.
                             Ok(false) => ide.sync_with_disk(window, cx),
@@ -252,7 +255,7 @@ impl Ide {
             return false;
         };
         if let DiskState::Changed(found) = tab.document.disk_state() {
-            if tab.dirty {
+            if tab.document.is_edited(&tab.editor.read(cx).value()) {
                 self.ask_about_change(index, found, window, cx);
             } else {
                 // Nothing to save: take the outside version.
@@ -376,8 +379,16 @@ impl Ide {
             .unwrap_or_else(|| self.project.clone());
         let name = file_name(&from);
         self.ask_new_path(folder, &name, window, cx, move |ide, to, _, cx| {
-            let to = project::rename_target(&from, &to);
+            let chosen = to;
+            let to = project::rename_target(&from, &chosen);
+            let kept = (to != chosen).then(|| {
+                let extension = to.extension().unwrap_or_default().to_string_lossy();
+                format!("Kept the .{extension} extension. Type a new one to change it.")
+            });
             if to == from {
+                if let Some(message) = kept {
+                    ide.report(message, cx);
+                }
                 return;
             }
             match project::rename(&from, &to) {
@@ -388,6 +399,9 @@ impl Ide {
                         }
                     }
                     ide.refresh_tree(cx);
+                    if let Some(message) = kept {
+                        ide.report(message, cx);
+                    }
                 }
                 Err(error) => ide.report(format!("Cannot rename: {error}"), cx),
             }

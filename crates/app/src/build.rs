@@ -50,7 +50,7 @@ impl Ide {
         }
     }
 
-    fn check(&mut self, index: usize, cx: &mut Context<Self>) {
+    pub fn check(&mut self, index: usize, cx: &mut Context<Self>) {
         self.next_check_id += 1;
         let id = self.next_check_id;
         let Some(tab) = self.tabs.get_mut(index) else {
