@@ -1,6 +1,8 @@
 //! Parser for GHC's textual diagnostics.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+use crate::project::same_path;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Severity {
@@ -66,6 +68,20 @@ pub fn char_column(line: &str, column: u32) -> u32 {
         index += 1;
     }
     index + target.saturating_sub(visual)
+}
+
+/// Converts a 1-based GHC line and column into a 0-based `(row, char_column)`
+/// pair within `source`.
+pub fn position_in(source: &str, line: u32, column: u32) -> (u32, u32) {
+    let row = line.saturating_sub(1);
+    let text = source.split('\n').nth(row as usize).unwrap_or_default();
+    (row, char_column(text, column))
+}
+
+/// Reports whether a GHC-reported path (which may be relative to `project`)
+/// refers to `open`.
+pub fn same_file(project: &Path, reported: &Path, open: &Path) -> bool {
+    same_path(&project.join(reported), open)
 }
 
 fn parse_header(line: &str) -> Option<Diagnostic> {
@@ -193,5 +209,27 @@ mod tests {
     #[test]
     fn ignores_output_without_a_location() {
         assert!(parse_ghc("ghc: can't find file\nLinking run.exe ...\n").is_empty());
+    }
+
+    #[test]
+    fn maps_source_line_and_column_to_zero_based_position() {
+        let source = "first\n\tx\nthird";
+        assert_eq!(position_in(source, 1, 3), (0, 2));
+        assert_eq!(position_in(source, 2, 9), (1, 1));
+        assert_eq!(position_in(source, 0, 0), (0, 0));
+        assert_eq!(position_in(source, 99, 4), (98, 3));
+    }
+
+    #[test]
+    fn matches_reported_relative_and_absolute_paths() {
+        let temp = tempfile::tempdir().unwrap();
+        let project = temp.path();
+        let open = project.join("src").join("Main.hs");
+        std::fs::create_dir_all(open.parent().unwrap()).unwrap();
+        std::fs::write(&open, b"main = pure ()\n").unwrap();
+
+        assert!(same_file(project, Path::new("src/Main.hs"), &open));
+        assert!(same_file(project, &open, &open));
+        assert!(!same_file(project, Path::new("src/Other.hs"), &open));
     }
 }
