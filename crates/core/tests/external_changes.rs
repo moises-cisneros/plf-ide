@@ -2,7 +2,7 @@
 
 use std::fs;
 
-use plf_core::project::{sync_action, DiskState, Document, SyncAction};
+use plf_core::project::{moved_path, sync_action, DiskState, Document, SyncAction};
 
 #[test]
 fn saving_never_overwrites_an_outside_change() {
@@ -118,4 +118,18 @@ fn a_chosen_overwrite_applies_only_to_versions_the_user_has_seen() {
         assert!(chosen.overwrite_seen(&seen, "mine\n").unwrap());
         assert_eq!(fs::read_to_string(&document.path).unwrap(), "mine\n");
     }
+}
+
+#[test]
+fn renaming_moves_the_open_files_below_the_renamed_entry() {
+    let from = std::path::Path::new("project/old");
+    let to = std::path::Path::new("project/new");
+
+    let file = moved_path(&from.join("A.hs"), from, to);
+    let itself = moved_path(from, from, to);
+    let other = moved_path(std::path::Path::new("project/older/A.hs"), from, to);
+
+    assert_eq!(file, Some(to.join("A.hs")));
+    assert_eq!(itself, Some(to.to_path_buf()));
+    assert_eq!(other, None);
 }

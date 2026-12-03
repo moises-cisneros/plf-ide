@@ -15,6 +15,12 @@ the [roadmap](docs/roadmap.md).
 
 - Implementation roadmap and contributing guide.
 - Agent guide (`AGENTS.md`) with invariants and a definition of done.
+- Open files changed by other programs are reloaded, or you are asked which
+  version to keep.
+
+### Fixed
+
+- Saving no longer overwrites a change made outside the IDE.
 
 ### Design
 

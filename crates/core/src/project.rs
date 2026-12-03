@@ -252,6 +252,16 @@ pub fn relative_to(path: &Path, folder: &Path) -> Option<PathBuf> {
     Some(parts.as_path().to_path_buf())
 }
 
+/// Where `path` lives after `from` was renamed to `to`; `None` if unaffected.
+pub fn moved_path(path: &Path, from: &Path, to: &Path) -> Option<PathBuf> {
+    let rest = relative_to(path, from)?;
+    Some(if rest.as_os_str().is_empty() {
+        to.to_path_buf()
+    } else {
+        to.join(rest)
+    })
+}
+
 pub fn same_path(first: &Path, second: &Path) -> bool {
     relative_to(first, second).is_some_and(|rest| rest.as_os_str().is_empty())
 }

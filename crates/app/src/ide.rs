@@ -8,6 +8,7 @@ use std::sync::Arc;
 use gpui_kit::component::input::{EditorState, InputEvent, InputState, TabSize};
 use gpui_kit::component::tree::{TreeEvent, TreeItem, TreeState};
 use gpui_kit::*;
+use plf_core::console::append_bounded;
 use plf_core::process::RunningProgram;
 use plf_core::project::{self, Document, Entry, SyncAction};
 use plf_core::{language_for, Diagnostic};
@@ -351,14 +352,7 @@ impl Ide {
     }
 
     pub fn append_console(&mut self, text: &str) {
-        self.console.push_str(text);
-        if self.console.len() > CONSOLE_LIMIT {
-            let mut cut = self.console.len() - CONSOLE_LIMIT;
-            while !self.console.is_char_boundary(cut) {
-                cut += 1;
-            }
-            self.console.drain(..cut);
-        }
+        append_bounded(&mut self.console, text, CONSOLE_LIMIT);
         self.console_scroll.scroll_to_bottom();
     }
 }

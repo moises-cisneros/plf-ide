@@ -1,8 +1,6 @@
 //! Compile on save, run, stop and format.
 
-use std::collections::hash_map::DefaultHasher;
-use std::hash::{Hash, Hasher};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::TryRecvError;
 use std::sync::Arc;
@@ -11,9 +9,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use gpui_kit::component::highlighter::{Diagnostic as Underline, DiagnosticSeverity};
 use gpui_kit::component::input::Position;
 use gpui_kit::*;
-use plf_core::diagnostics::char_column;
+use plf_core::builds;
+use plf_core::diagnostics::{position_in, same_file};
 use plf_core::process::{RunEvent, RunningProgram};
-use plf_core::project::same_path;
 use plf_core::{language_for, CheckReport, Diagnostic, Severity};
 
 use crate::ide::{file_name, Ide, Panel};
@@ -24,13 +22,6 @@ fn builds_root() -> PathBuf {
         .join("build")
 }
 
-/// Build output lives outside the project, so source folders stay clean.
-fn check_dir(file: &Path) -> PathBuf {
-    let mut hasher = DefaultHasher::new();
-    file.hash(&mut hasher);
-    builds_root().join(format!("check-{:016x}", hasher.finish()))
-}
-
 fn new_run_dir() -> PathBuf {
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -39,24 +30,10 @@ fn new_run_dir() -> PathBuf {
     builds_root().join(format!("run-{stamp}"))
 }
 
-/// Deletes run folders older than a day. Newer ones may belong to another
+/// Deletes build folders older than a day. Newer ones may belong to another
 /// open window.
 pub fn remove_old_builds() {
-    let Ok(folders) = std::fs::read_dir(builds_root()) else {
-        return;
-    };
-    for folder in folders.flatten() {
-        let old = folder
-            .metadata()
-            .and_then(|data| data.modified())
-            .ok()
-            .and_then(|time| time.elapsed().ok())
-            .is_some_and(|age| age > Duration::from_secs(24 * 60 * 60));
-        if old {
-            // Leftovers are retried on the next launch.
-            let _ = std::fs::remove_dir_all(folder.path());
-        }
-    }
+    builds::remove_old_builds(&builds_root(), Duration::from_secs(24 * 60 * 60));
 }
 
 impl Ide {
@@ -97,7 +74,7 @@ impl Ide {
 
         let project = self.project.clone();
         let task = cx.background_executor().spawn(async move {
-            let work = check_dir(&file).join(id.to_string());
+            let work = builds::check_dir(&builds_root(), &file).join(id.to_string());
             let report = language.check(&project, &file, &work, &AtomicBool::new(false));
             // Only scratch output; the next launch removes leftovers.
             let _ = std::fs::remove_dir_all(&work);
@@ -421,12 +398,6 @@ fn verbatim(message: &str) -> String {
 
 /// Editor position of a 1-based GHC line and column.
 fn position(source: &str, line: u32, column: u32) -> Position {
-    let row = line.saturating_sub(1);
-    let text = source.split('\n').nth(row as usize).unwrap_or_default();
-    Position::new(row, char_column(text, column))
-}
-
-/// GHC may report a path relative to the project.
-fn same_file(project: &Path, reported: &Path, open: &Path) -> bool {
-    same_path(&project.join(reported), open)
+    let (row, character) = position_in(source, line, column);
+    Position::new(row, character)
 }

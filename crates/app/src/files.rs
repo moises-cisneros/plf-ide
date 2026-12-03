@@ -364,12 +364,8 @@ impl Ide {
             match project::rename(&from, &to) {
                 Ok(()) => {
                     for tab in &mut ide.tabs {
-                        if let Some(rest) = project::relative_to(&tab.document.path, &from) {
-                            tab.document.path = if rest.as_os_str().is_empty() {
-                                to.clone()
-                            } else {
-                                to.join(rest)
-                            };
+                        if let Some(path) = project::moved_path(&tab.document.path, &from, &to) {
+                            tab.document.path = path;
                         }
                     }
                     ide.refresh_tree(cx);

@@ -49,6 +49,10 @@ On first launch the IDE creates `%USERPROFILE%\PLF-Projects\hello-world` with a
 
 Deleting from the tree moves the item to the recycle bin.
 
+When another program changes an open file, the IDE reloads it if you have no
+unsaved changes and asks which version to keep if you do. It checks when the
+window regains focus, on save, on run and on Refresh.
+
 ## Environment overrides
 
 - `PLF_GHC`: path to a specific `ghc`
@@ -73,7 +77,7 @@ are in [`AGENTS.md`](AGENTS.md).
 
 No autocompletion or hover types (Haskell Language Server is not integrated),
 and no Cabal/Stack dependency management: programs use the packages that ship
-with GHC. Files changed outside the IDE are not reloaded automatically.
+with GHC.
 
 ## Project documents
 

@@ -38,6 +38,8 @@ shortcuts.
 | `crates/core/src/diagnostics.rs` | Compiler output parsing and column mapping |
 | `crates/core/src/process.rs` | Running, cancelling and talking to processes |
 | `crates/core/src/project.rs` | Documents, files, trees, paths and settings |
+| `crates/core/src/console.rs` | Bounded output buffer |
+| `crates/core/src/builds.rs` | Build folders and their cleanup |
 | `crates/core/tests/workflow.rs` | End-to-end tests against the real GHC |
 | `crates/app/src/ide.rs` | Window state and tabs |
 | `crates/app/src/files.rs` | File and project operations, dialogs |
@@ -60,6 +62,7 @@ Breaking one of these causes bugs that have already happened or lose user work.
 | --- | --- |
 | User files | Open and save through `project::Document`, which keeps BOM and line endings and rejects non UTF-8 files |
 | User files | Never discard unsaved changes without asking |
+| User files | Call `Document::overwrite` or `overwrite_seen` only after the user chose to replace an outside change |
 | Deletion | Move to the recycle bin, never delete permanently |
 | Paths | Compare with `project::same_path` or `relative_to`; Windows ignores case |
 | Columns | GHC expands tabs to 8, the editor counts characters; convert with `char_column` |
