@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="PLF IDE">
+  <rect width="256" height="256" rx="56" fill="#16141F"/>
+  <rect x="8" y="8" width="240" height="240" rx="48" fill="#6D4AD8"/>
+  <g fill="none" stroke="#FFFFFF" stroke-width="24" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M62 62 C92 56 104 70 114 96 L162 194"/>
+    <path d="M110 112 L66 194"/>
+  </g>
+  <g fill="#FFFFFF">
+    <circle cx="184" cy="82" r="13"/>
+    <circle cx="184" cy="126" r="13"/>
+  </g>
+</svg>

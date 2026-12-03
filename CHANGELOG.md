@@ -1,0 +1,37 @@
+# Changelog
+
+Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+Versions follow [Semantic Versioning](https://semver.org). Planned work lives in
+the [roadmap](docs/roadmap.md).
+
+| Version | Date | Design version | Summary |
+| --- | --- | --- | --- |
+| Unreleased | - | 0.1 | Design system, brand, roadmap, contributor guide |
+| 0.1.0 | 2026-12-02 | - | First Haskell IDE |
+
+## [Unreleased]
+
+### Added
+
+- Implementation roadmap and contributing guide.
+- Agent guide (`AGENTS.md`) with invariants and a definition of done.
+
+### Design
+
+- Design version 0.1: tokens, typography, spacing, layout and components.
+- Application icon and logo (SVG).
+
+## [0.1.0] - 2026-12-02
+
+### Added
+
+- Native Windows window: project tree, editor tabs, problems and output panels.
+- Files and projects, with a hello world template.
+- Type check on save with underlined problems.
+- Run, stop, program input and expression evaluation.
+- Formatting with Ormolu, keyboard shortcuts and installer.
+
+### Fixed
+
+- Expressions can be evaluated in files that define `main`.
+- Unsaved work is protected.

@@ -1,5 +1,7 @@
 # PLF IDE
 
+<img src="design/brand/icon.svg" width="96" alt="PLF IDE icon">
+
 Native Windows desktop IDE for the Haskell part of the course. Written in Rust
 with [GPUI Kit](https://gpui-kit.com); no browser or webview.
 
@@ -64,14 +66,21 @@ cargo run -p plf-ide
 language implements the `Language` trait in `crates/core/src/language.rs`, gets
 listed in `LANGUAGES`, and registers its highlighter in `crates/app/src/main.rs`.
 
-Project notes for contributors and coding agents (layout, gotchas, status) are
-in [`AGENTS.md`](AGENTS.md).
+Instructions for coding agents (architecture, invariants, definition of done)
+are in [`AGENTS.md`](AGENTS.md).
 
 ## Limits
 
 No autocompletion or hover types (Haskell Language Server is not integrated),
 and no Cabal/Stack dependency management: programs use the packages that ship
 with GHC. Files changed outside the IDE are not reloaded automatically.
+
+## Project documents
+
+- [Roadmap](docs/roadmap.md)
+- [Design system and brand](design/README.md)
+- [Changelog](CHANGELOG.md)
+- [Contributing](CONTRIBUTING.md)
 
 ## License
 
