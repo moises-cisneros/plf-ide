@@ -3,13 +3,25 @@
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// Build output lives outside the project, so source folders stay clean.
 pub fn check_dir(root: &Path, file: &Path) -> PathBuf {
     let mut hasher = DefaultHasher::new();
     file.hash(&mut hasher);
     root.join(format!("check-{:016x}", hasher.finish()))
+}
+
+/// A folder no other run uses, in this window or another one.
+pub fn new_run_dir(root: &Path) -> PathBuf {
+    static RUNS: AtomicU64 = AtomicU64::new(0);
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_millis())
+        .unwrap_or_default();
+    let run = RUNS.fetch_add(1, Ordering::Relaxed);
+    root.join(format!("run-{stamp}-{}-{run}", std::process::id()))
 }
 
 /// Deletes build folders under `root` older than `max_age`.
@@ -51,6 +63,15 @@ mod tests {
         let name = a.file_name().unwrap().to_str().unwrap();
         assert!(name.starts_with("check-"));
         assert_eq!(name.len(), "check-".len() + 16);
+    }
+
+    #[test]
+    fn runs_started_at_the_same_moment_get_their_own_folder() {
+        let root = Path::new("builds");
+
+        let folders: std::collections::HashSet<_> = (0..100).map(|_| new_run_dir(root)).collect();
+
+        assert_eq!(folders.len(), 100);
     }
 
     #[test]

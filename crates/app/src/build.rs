@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::TryRecvError;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use gpui_kit::component::highlighter::{Diagnostic as Underline, DiagnosticSeverity};
 use gpui_kit::component::input::Position;
@@ -20,14 +20,6 @@ fn builds_root() -> PathBuf {
     plf_core::project::data_dir()
         .unwrap_or_else(std::env::temp_dir)
         .join("build")
-}
-
-fn new_run_dir() -> PathBuf {
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|elapsed| elapsed.as_millis())
-        .unwrap_or_default();
-    builds_root().join(format!("run-{stamp}"))
 }
 
 /// Deletes build folders older than a day. Newer ones may belong to another
@@ -222,7 +214,7 @@ impl Ide {
         self.cancel = Arc::clone(&cancel);
         let expression = self.expression.read(cx).value().to_string();
         let task = cx.background_executor().spawn(async move {
-            let work = new_run_dir();
+            let work = builds::new_run_dir(&builds_root());
             // Checking first gives positions that refer to the user's file.
             let report = language.check(&project, &file, &work.join("check"), &cancel);
             let plan = report
