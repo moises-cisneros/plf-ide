@@ -1,6 +1,6 @@
 # PLF IDE design system
 
-**Design version 0.1** · Status: specification. The 0.1.0 window still uses the
+**Design version 0.1** · Status: specification. The window still uses the
 stock GPUI Kit dark theme; these tokens are applied in release 0.3.0
 ([roadmap](../docs/roadmap.md)).
 

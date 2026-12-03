@@ -15,7 +15,7 @@ release is one or more pull requests and ends with the checks below.
 Not scheduled: integrated terminal (ConPTY and terminal emulation) and
 Cabal/Stack dependencies.
 
-## 0.2.0 Safety
+## 0.2.0 Safety (released 2026-12-03)
 
 - [x] Verify new, rename and delete, Stop and program input (headless window
       tests; native dialogs are simulated).

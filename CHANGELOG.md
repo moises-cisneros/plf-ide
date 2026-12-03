@@ -6,10 +6,12 @@ the [roadmap](docs/roadmap.md).
 
 | Version | Date | Design version | Summary |
 | --- | --- | --- | --- |
-| Unreleased | - | 0.1 | Design system, brand, roadmap, contributor guide |
+| 0.2.0 | 2026-12-03 | 0.1 | Safe with outside changes; end-to-end tests; project guides |
 | 0.1.0 | 2026-12-02 | - | First Haskell IDE |
 
 ## [Unreleased]
+
+## [0.2.0] - 2026-12-03
 
 ### Added
 
