@@ -20,24 +20,101 @@ pub struct Document {
     pub text: String,
     crlf: bool,
     bom: bool,
+    /// File content as last read or written, to notice outside changes.
+    raw: String,
+}
+
+/// The file on disk compared with what the document last read or wrote.
+#[derive(Debug)]
+pub enum DiskState {
+    Unchanged,
+    /// Another program changed the file; holds its current version.
+    Changed(Document),
+    Missing,
+    /// The file exists but cannot be read as UTF-8 text.
+    Unreadable(io::Error),
+}
+
+/// What an open tab should do about the state of its file.
+#[derive(Debug)]
+pub enum SyncAction {
+    Nothing,
+    /// Nothing would be lost: show the version on disk.
+    Reload(Document),
+    /// Both sides changed: only the user can choose.
+    Ask(Document),
+    /// The editor holds the only copy left.
+    KeepAsUnsaved,
+    Warn(io::Error),
+}
+
+pub fn sync_action(state: DiskState, dirty: bool) -> SyncAction {
+    match state {
+        DiskState::Unchanged => SyncAction::Nothing,
+        DiskState::Changed(found) if dirty => SyncAction::Ask(found),
+        DiskState::Changed(found) => SyncAction::Reload(found),
+        DiskState::Missing => SyncAction::KeepAsUnsaved,
+        DiskState::Unreadable(error) => SyncAction::Warn(error),
+    }
 }
 
 impl Document {
     /// Fails for files that are not valid UTF-8, so they are never corrupted.
     pub fn open(path: &Path) -> io::Result<Self> {
-        let raw = fs::read_to_string(path)?;
+        Ok(Self::parse(path, fs::read_to_string(path)?))
+    }
+
+    fn parse(path: &Path, raw: String) -> Self {
         let bom = raw.starts_with(BOM);
         let body = raw.strip_prefix(BOM).unwrap_or(&raw);
         let crlf = body.contains("\r\n");
-        Ok(Self {
+        Self {
             path: path.to_path_buf(),
             text: body.replace("\r\n", "\n"),
             crlf,
             bom,
-        })
+            raw,
+        }
     }
 
+    pub fn disk_state(&self) -> DiskState {
+        match fs::read_to_string(&self.path) {
+            Ok(raw) if raw == self.raw => DiskState::Unchanged,
+            Ok(raw) => DiskState::Changed(Self::parse(&self.path, raw)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => DiskState::Missing,
+            Err(error) => DiskState::Unreadable(error),
+        }
+    }
+
+    /// Whether closing an editor holding `text` would lose work. A deleted
+    /// file leaves the editor with the only copy.
+    pub fn has_unsaved_changes(&self, text: &str) -> bool {
+        text != self.text || matches!(self.path.try_exists(), Ok(false))
+    }
+
+    /// Overwrites after the user was shown `seen`. Returns `false`, writing
+    /// nothing, when the file has since become something they have not seen.
+    pub fn overwrite_seen(&mut self, seen: &Document, text: &str) -> io::Result<bool> {
+        match self.disk_state() {
+            DiskState::Changed(current) if current.raw != seen.raw => return Ok(false),
+            DiskState::Unreadable(error) => return Err(error),
+            _ => {}
+        }
+        self.overwrite(text).map(|()| true)
+    }
+
+    /// Fails, writing nothing, when another program changed the file. A
+    /// deleted file is created again.
     pub fn save(&mut self, text: &str) -> io::Result<()> {
+        match self.disk_state() {
+            DiskState::Unchanged | DiskState::Missing => self.overwrite(text),
+            DiskState::Changed(_) => Err(io::Error::other("the file changed outside the IDE")),
+            DiskState::Unreadable(error) => Err(error),
+        }
+    }
+
+    /// Saves even over an outside change; only after the user chose to.
+    pub fn overwrite(&mut self, text: &str) -> io::Result<()> {
         let normalized = text.replace("\r\n", "\n");
         let mut bytes = String::new();
         if self.bom {
@@ -50,6 +127,7 @@ impl Document {
         }
         write_atomically(&self.path, bytes.as_bytes())?;
         self.text = normalized;
+        self.raw = bytes;
         Ok(())
     }
 }

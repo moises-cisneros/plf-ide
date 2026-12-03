@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use gpui_kit::*;
-use plf_core::project;
+use plf_core::project::{self, DiskState, Document};
 
 use crate::ide::{file_name, Ide};
 
@@ -161,7 +161,7 @@ impl Ide {
         cx.spawn_in(window, async move |ide, cx| {
             let Ok(choice) = answer.await else { return };
             let _ = ide.update_in(cx, |ide, window, cx| {
-                if choice == 1 || (choice == 0 && ide.write_all(cx)) {
+                if choice == 1 || (choice == 0 && ide.write_all(window, cx)) {
                     ide.close_all(window, cx);
                     then(ide, window, cx);
                 }
@@ -178,15 +178,95 @@ impl Ide {
         cx.notify();
     }
 
-    /// Writes one tab to disk. Returns `false` and reports on failure.
-    pub fn write_tab(&mut self, index: usize, cx: &mut Context<Self>) -> bool {
+    /// Asks which version to keep when a file changed on both sides.
+    pub fn ask_about_change(
+        &mut self,
+        index: usize,
+        found: Document,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(tab) = self.tabs.get_mut(index) else {
+            return;
+        };
+        if tab.asking {
+            return;
+        }
+        tab.asking = true;
+        let editor = tab.editor.clone();
+        let answer = window.prompt(
+            PromptLevel::Warning,
+            &format!("{} changed outside the IDE.", file_name(&tab.document.path)),
+            Some("Reload discards your unsaved changes. Overwrite discards the outside ones."),
+            &["Reload", "Overwrite", "Cancel"],
+            cx,
+        );
+        cx.spawn_in(window, async move |ide, cx| {
+            let choice = answer.await;
+            let _ = ide.update_in(cx, |ide, window, cx| {
+                // Tabs may have moved while the prompt was open.
+                let Some(index) = ide.tabs.iter().position(|tab| tab.editor == editor) else {
+                    return;
+                };
+                ide.tabs[index].asking = false;
+                match choice {
+                    Ok(0) if matches!(found.disk_state(), DiskState::Unchanged) => {
+                        ide.load_version(index, found, window, cx);
+                    }
+                    Ok(0) => {
+                        ide.status = "The file changed again; nothing was reloaded".into();
+                        ide.sync_with_disk(window, cx);
+                    }
+                    Ok(1) => {
+                        let text = editor.read(cx).value();
+                        let tab = &mut ide.tabs[index];
+                        match tab.document.overwrite_seen(&found, &text) {
+                            Ok(true) => {
+                                tab.dirty = false;
+                                tab.declined = None;
+                                ide.status = "Saved over the outside change".into();
+                            }
+                            // The user has not seen this version: ask again.
+                            Ok(false) => ide.sync_with_disk(window, cx),
+                            Err(error) => {
+                                tab.declined = Some(found.text);
+                                ide.report(format!("Cannot save: {error}"), cx);
+                            }
+                        }
+                    }
+                    _ => {
+                        ide.tabs[index].declined = Some(found.text);
+                        ide.status = "Kept your version; nothing was written".into();
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Writes one tab to disk. Returns `false` when nothing was written, after
+    /// reporting why or asking about an outside change.
+    pub fn write_tab(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(tab) = self.tabs.get_mut(index) else {
             return false;
         };
+        if let DiskState::Changed(found) = tab.document.disk_state() {
+            if tab.dirty {
+                self.ask_about_change(index, found, window, cx);
+            } else {
+                // Nothing to save: take the outside version.
+                let name = file_name(&found.path);
+                self.load_version(index, found, window, cx);
+                self.status = format!("Reloaded {name}: it changed outside the IDE").into();
+            }
+            return false;
+        }
         let text = tab.editor.read(cx).value();
         match tab.document.save(&text) {
             Ok(()) => {
                 tab.dirty = false;
+                tab.declined = None;
                 cx.notify();
                 true
             }
@@ -198,11 +278,13 @@ impl Ide {
         }
     }
 
-    pub fn write_all(&mut self, cx: &mut Context<Self>) -> bool {
+    pub fn write_all(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let dirty: Vec<usize> = (0..self.tabs.len())
             .filter(|&index| self.tabs[index].dirty)
             .collect();
-        dirty.into_iter().all(|index| self.write_tab(index, cx))
+        dirty
+            .into_iter()
+            .all(|index| self.write_tab(index, window, cx))
     }
 
     pub fn close_tab(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -228,7 +310,7 @@ impl Ide {
                 let Some(index) = ide.tabs.iter().position(|tab| tab.editor == editor) else {
                     return;
                 };
-                if choice == 1 || (choice == 0 && ide.write_tab(index, cx)) {
+                if choice == 1 || (choice == 0 && ide.write_tab(index, window, cx)) {
                     ide.remove_tab(index, window, cx);
                 }
             });
@@ -253,7 +335,7 @@ impl Ide {
         cx.spawn_in(window, async move |ide, cx| {
             let Ok(choice) = answer.await else { return };
             let _ = ide.update_in(cx, |ide, window, cx| {
-                if choice == 1 || (choice == 0 && ide.write_all(cx)) {
+                if choice == 1 || (choice == 0 && ide.write_all(window, cx)) {
                     ide.program = None;
                     window.remove_window();
                 }

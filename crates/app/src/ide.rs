@@ -9,7 +9,7 @@ use gpui_kit::component::input::{EditorState, InputEvent, InputState, TabSize};
 use gpui_kit::component::tree::{TreeEvent, TreeItem, TreeState};
 use gpui_kit::*;
 use plf_core::process::RunningProgram;
-use plf_core::project::{self, Document, Entry};
+use plf_core::project::{self, Document, Entry, SyncAction};
 use plf_core::{language_for, Diagnostic};
 
 const CONSOLE_LIMIT: usize = 100_000;
@@ -21,6 +21,10 @@ pub struct Tab {
     pub diagnostics: Vec<Diagnostic>,
     /// Identifies the latest check, so older results are discarded.
     pub check_id: u64,
+    /// Outside version the user chose not to load, so it is not asked again.
+    pub declined: Option<String>,
+    /// A question about this file is on screen.
+    pub asking: bool,
     _changes: Subscription,
 }
 
@@ -61,6 +65,12 @@ impl Ide {
         let program_input =
             cx.new(|cx| InputState::new(window, cx).placeholder("Program input, then press Enter"));
         let subscriptions = vec![
+            // Files usually change while another program has the focus.
+            cx.observe_window_activation(window, |ide, window, cx| {
+                if window.is_window_active() {
+                    ide.sync_with_disk(window, cx);
+                }
+            }),
             cx.subscribe(&tree, |ide, _, event, _| match event {
                 TreeEvent::Expanded(id) => {
                     ide.expanded.insert(id.clone());
@@ -217,7 +227,7 @@ impl Ide {
         let changes = cx.subscribe(&editor, |ide, editor, event, cx| {
             if matches!(event, InputEvent::Change) {
                 if let Some(tab) = ide.tabs.iter_mut().find(|tab| tab.editor == editor) {
-                    tab.dirty = editor.read(cx).value().as_ref() != tab.document.text;
+                    tab.dirty = tab.document.has_unsaved_changes(&editor.read(cx).value());
                     cx.notify();
                 }
             }
@@ -228,6 +238,8 @@ impl Ide {
             dirty: false,
             diagnostics: Vec::new(),
             check_id: 0,
+            declined: None,
+            asking: false,
             _changes: changes,
         });
         self.activate(self.tabs.len() - 1, window, cx);
@@ -239,6 +251,74 @@ impl Ide {
             tab.editor.update(cx, |editor, cx| editor.focus(window, cx));
             cx.notify();
         }
+    }
+
+    /// Brings open tabs up to date with files changed by other programs.
+    pub fn sync_with_disk(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.refresh_tree(cx);
+        for index in 0..self.tabs.len() {
+            let tab = &self.tabs[index];
+            let name = file_name(&tab.document.path);
+            match project::sync_action(tab.document.disk_state(), tab.dirty) {
+                SyncAction::Nothing => {
+                    // A file that was deleted may be back.
+                    let text = tab.editor.read(cx).value();
+                    self.tabs[index].dirty = tab.document.has_unsaved_changes(&text);
+                }
+                SyncAction::Reload(found) => {
+                    self.load_version(index, found, window, cx);
+                    self.status = format!("Reloaded {name}: it changed outside the IDE").into();
+                }
+                SyncAction::Ask(found) => {
+                    if tab.declined.as_ref() != Some(&found.text) {
+                        self.ask_about_change(index, found, window, cx);
+                    }
+                }
+                SyncAction::KeepAsUnsaved => {
+                    let message =
+                        format!("{name} was deleted outside the IDE. Save to restore it.");
+                    if tab.dirty {
+                        self.status = message.into();
+                    } else {
+                        self.tabs[index].dirty = true;
+                        self.report(message, cx);
+                    }
+                }
+                SyncAction::Warn(error) => {
+                    self.status = format!("Cannot read {name}: {error}").into();
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// Replaces the content of a tab with the version found on disk.
+    pub fn load_version(
+        &mut self,
+        index: usize,
+        found: Document,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(tab) = self.tabs.get_mut(index) else {
+            return;
+        };
+        let text = found.text.clone();
+        tab.document = found;
+        tab.dirty = false;
+        tab.declined = None;
+        // Positions of old problems no longer match.
+        tab.diagnostics.clear();
+        tab.editor.update(cx, |editor, cx| {
+            let cursor = editor.cursor_position();
+            editor.replace_all(text, window, cx);
+            editor.set_cursor_position(cursor, window, cx);
+            let content = editor.text().clone();
+            if let Some(set) = editor.diagnostics_mut() {
+                set.reset(&content);
+            }
+        });
+        cx.notify();
     }
 
     pub fn active_tab(&self) -> Option<&Tab> {

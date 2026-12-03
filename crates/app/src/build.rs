@@ -61,18 +61,18 @@ pub fn remove_old_builds() {
 
 impl Ide {
     /// Ctrl+S: write the active file and compile it.
-    pub fn save(&mut self, cx: &mut Context<Self>) {
+    pub fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(index) = self.active else {
             return self.report("Open a file to save it.", cx);
         };
-        if self.write_tab(index, cx) {
+        if self.write_tab(index, window, cx) {
             self.refresh_tree(cx);
             self.check(index, cx);
         }
     }
 
-    pub fn save_all(&mut self, cx: &mut Context<Self>) {
-        if self.write_all(cx) {
+    pub fn save_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.write_all(window, cx) {
             self.refresh_tree(cx);
             if let Some(index) = self.active {
                 self.check(index, cx);
@@ -197,7 +197,7 @@ impl Ide {
         self.building || self.program.is_some()
     }
 
-    pub fn run(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+    pub fn run(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.building {
             return;
         }
@@ -208,8 +208,13 @@ impl Ide {
         let Some(language) = language_for(&file) else {
             return self.report("This file type cannot be run.", cx);
         };
+        // Outside changes come first, so the editor shows what gets compiled.
+        self.sync_with_disk(window, cx);
+        if self.tabs.iter().any(|tab| tab.asking) {
+            return;
+        }
         // Imported modules are read from disk, so everything must be saved.
-        if !self.write_all(cx) {
+        if !self.write_all(window, cx) {
             return;
         }
 
@@ -395,7 +400,7 @@ impl Ide {
                             });
                             if let Some(tab) = ide.tabs.iter_mut().find(|tab| tab.editor == editor)
                             {
-                                tab.dirty = formatted != tab.document.text;
+                                tab.dirty = tab.document.has_unsaved_changes(&formatted);
                             }
                         }
                         ide.status = "Formatted. Press Ctrl+S to save and compile".into();

@@ -63,7 +63,7 @@ impl Ide {
                 "Save",
                 "Ctrl+S: save and compile",
                 cx,
-                |ide, _, cx| ide.save(cx),
+                |ide, window, cx| ide.save(window, cx),
             ))
             .child(self.button("format", "Format", "Ctrl+Shift+F", cx, Self::format))
             .child(
@@ -118,9 +118,9 @@ impl Ide {
                     .child(self.button(
                         "refresh",
                         "Refresh",
-                        "Reload the folder",
+                        "Reload the folder and open files",
                         cx,
-                        |ide, _, cx| ide.refresh_tree(cx),
+                        |ide, window, cx| ide.sync_with_disk(window, cx),
                     )),
             )
             .child(
@@ -433,8 +433,8 @@ impl Render for Ide {
             .on_action(cx.listener(|ide, _: &NewProject, window, cx| ide.new_project(window, cx)))
             .on_action(cx.listener(|ide, _: &OpenFile, window, cx| ide.choose_file(window, cx)))
             .on_action(cx.listener(|ide, _: &OpenFolder, window, cx| ide.choose_folder(window, cx)))
-            .on_action(cx.listener(|ide, _: &Save, _, cx| ide.save(cx)))
-            .on_action(cx.listener(|ide, _: &SaveAll, _, cx| ide.save_all(cx)))
+            .on_action(cx.listener(|ide, _: &Save, window, cx| ide.save(window, cx)))
+            .on_action(cx.listener(|ide, _: &SaveAll, window, cx| ide.save_all(window, cx)))
             .on_action(cx.listener(|ide, _: &CloseTab, window, cx| {
                 if let Some(index) = ide.active {
                     ide.close_tab(index, window, cx)
