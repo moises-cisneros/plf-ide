@@ -17,7 +17,8 @@ Cabal/Stack dependencies.
 
 ## 0.2.0 Safety
 
-- [ ] Verify by hand: new, rename and delete dialogs, Stop, program input.
+- [x] Verify new, rename and delete, Stop and program input (headless window
+      tests; native dialogs are simulated).
 - [x] Detect files changed outside the IDE. Clean tabs reload; dirty tabs ask.
       Saving never overwrites an outside change silently.
 - [x] Move the testable state logic of `crates/app` into `crates/core` and test it.

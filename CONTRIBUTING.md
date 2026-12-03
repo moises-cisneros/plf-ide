@@ -14,7 +14,7 @@
 | Change | Location |
 | --- | --- |
 | Logic without UI | `crates/core` |
-| Window and interaction | `crates/app` |
+| Window and interaction | `crates/app`, with a test in `src/e2e.rs` |
 | Colors, sizes, components | [`design/design.md`](design/design.md) first, then code |
 | Plans | [`docs/roadmap.md`](docs/roadmap.md) |
 

@@ -219,6 +219,17 @@ pub fn create_folder(path: &Path) -> io::Result<()> {
     fs::create_dir_all(path)
 }
 
+/// The destination of a rename: a file keeps its extension when the new name
+/// has none, so `Main.hs` renamed to `Greeting` can still be compiled.
+pub fn rename_target(from: &Path, to: &Path) -> PathBuf {
+    match from.extension() {
+        Some(extension) if from.is_file() && to.extension().is_none() => {
+            to.with_extension(extension)
+        }
+        _ => to.to_path_buf(),
+    }
+}
+
 pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
     let only_case_changes =
         from.to_string_lossy().to_lowercase() == to.to_string_lossy().to_lowercase();

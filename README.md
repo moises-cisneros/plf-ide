@@ -47,7 +47,8 @@ On first launch the IDE creates `%USERPROFILE%\PLF-Projects\hello-world` with a
 | Ctrl+Z / Ctrl+Y | Undo / redo |
 | F1 | Show shortcuts |
 
-Deleting from the tree moves the item to the recycle bin.
+Deleting from the tree moves the item to the recycle bin. A renamed file keeps
+its extension unless you type a new one.
 
 When another program changes an open file, the IDE reloads it if you have no
 unsaved changes and asks which version to keep if you do. It checks when the
@@ -61,7 +62,7 @@ window regains focus, on save, on run and on Refresh.
 ## Development
 
 ```powershell
-cargo test --release                      # the workflow tests need GHC and Ormolu
+cargo test --release                      # workflow and window tests need GHC and Ormolu
 cargo clippy --release --all-targets
 cargo run -p plf-ide
 ```

@@ -358,6 +358,7 @@ impl Ide {
             .unwrap_or_else(|| self.project.clone());
         let name = file_name(&from);
         self.ask_new_path(folder, &name, window, cx, move |ide, to, _, cx| {
+            let to = project::rename_target(&from, &to);
             if to == from {
                 return;
             }

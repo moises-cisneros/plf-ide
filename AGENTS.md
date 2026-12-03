@@ -46,6 +46,7 @@ shortcuts.
 | `crates/app/src/build.rs` | Check, run, format and output |
 | `crates/app/src/view.rs` | Rendering |
 | `crates/app/src/actions.rs` | Actions, key bindings and shortcut table |
+| `crates/app/src/e2e.rs` | End-to-end tests of the headless window |
 
 Boundaries:
 
@@ -88,8 +89,10 @@ Breaking one of these causes bugs that have already happened or lose user work.
 - For behavior changes in `crates/core`, write the failing test first.
 - Test through the public interface and assert every effect: output, exit code
   and files on disk. Use temporary directories.
-- `crates/app` has no automated tests. Move logic to `core` when you can;
-  otherwise state which manual checks you ran and which you did not.
+- Behavior seen in the window needs an end-to-end test in `crates/app/src/e2e.rs`:
+  it drives the real window headless with shortcuts and simulated dialog answers.
+  It does not check pixels or the native dialogs; report those as unverified.
+- The delete test sends a temporary file to the recycle bin.
 - Never report a check as passed unless you ran it and saw the result.
 
 ## Cross-model review

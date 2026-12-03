@@ -2,7 +2,7 @@
 
 use std::fs;
 
-use plf_core::project::{moved_path, sync_action, DiskState, Document, SyncAction};
+use plf_core::project::{moved_path, rename_target, sync_action, DiskState, Document, SyncAction};
 
 #[test]
 fn saving_never_overwrites_an_outside_change() {
@@ -132,4 +132,20 @@ fn renaming_moves_the_open_files_below_the_renamed_entry() {
     assert_eq!(file, Some(to.join("A.hs")));
     assert_eq!(itself, Some(to.to_path_buf()));
     assert_eq!(other, None);
+}
+
+#[test]
+fn a_renamed_file_keeps_its_extension_unless_a_new_one_is_given() {
+    let (root, document) = opened("text\n");
+    let from = &document.path;
+    let folder = root.path().join("lib.v1");
+    fs::create_dir(&folder).unwrap();
+
+    let bare = rename_target(from, &root.path().join("Greeting"));
+    let explicit = rename_target(from, &root.path().join("notes.txt"));
+    let directory = rename_target(&folder, &root.path().join("lib"));
+
+    assert_eq!(bare, root.path().join("Greeting.hs"));
+    assert_eq!(explicit, root.path().join("notes.txt"));
+    assert_eq!(directory, root.path().join("lib"));
 }

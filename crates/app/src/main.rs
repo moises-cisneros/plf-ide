@@ -3,6 +3,8 @@
 
 mod actions;
 mod build;
+#[cfg(test)]
+mod e2e;
 mod files;
 mod ide;
 mod view;
