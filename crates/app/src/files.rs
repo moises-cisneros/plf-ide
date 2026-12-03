@@ -287,6 +287,24 @@ impl Ide {
             .all(|index| self.write_tab(index, window, cx))
     }
 
+    /// Like `write_all`, for commands that did not ask about each file: a file
+    /// deleted outside the IDE stays deleted unless it was edited.
+    pub fn write_edited(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let edited: Vec<usize> = (0..self.tabs.len())
+            .filter(|&index| self.tabs[index].dirty && !self.is_untouched_deletion(index, cx))
+            .collect();
+        edited
+            .into_iter()
+            .all(|index| self.write_tab(index, window, cx))
+    }
+
+    pub fn is_untouched_deletion(&self, index: usize, cx: &App) -> bool {
+        self.tabs.get(index).is_some_and(|tab| {
+            tab.document
+                .is_untouched_deletion(&tab.editor.read(cx).value())
+        })
+    }
+
     pub fn close_tab(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tab) = self.tabs.get(index) else {
             return;

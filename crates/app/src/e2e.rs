@@ -285,3 +285,29 @@ fn a_new_folder_appears_on_disk_and_in_the_tree(cx: &mut TestAppContext) {
         ide.entries.iter().any(|entry| entry.name == "exercises")
     }));
 }
+
+#[gpui::test]
+fn running_or_saving_all_never_restores_a_file_deleted_outside(cx: &mut TestAppContext) {
+    let mut window = open(HELLO, cx);
+    window.press("ctrl-n");
+    window.choose_path(|folder| folder.join("Other"));
+
+    fs::remove_file(window.path("Main.hs")).unwrap();
+    window.refocus();
+    let output = window.run_to_end();
+    window.press("ctrl-shift-s");
+
+    assert!(output.contains("Hola"));
+    assert!(!window.path("Main.hs").exists());
+}
+
+#[gpui::test]
+fn running_a_file_deleted_outside_asks_to_save_it_first(cx: &mut TestAppContext) {
+    let mut window = open(HELLO, cx);
+
+    fs::remove_file(window.path("Main.hs")).unwrap();
+    window.press("f5");
+
+    assert!(!window.path("Main.hs").exists());
+    assert!(window.console().contains("Save it (Ctrl+S) to restore it"));
+}

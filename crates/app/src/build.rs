@@ -49,9 +49,10 @@ impl Ide {
     }
 
     pub fn save_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.write_all(window, cx) {
+        if self.write_edited(window, cx) {
             self.refresh_tree(cx);
-            if let Some(index) = self.active {
+            let active = self.active;
+            if let Some(index) = active.filter(|&index| !self.is_untouched_deletion(index, cx)) {
                 self.check(index, cx);
             }
         }
@@ -190,8 +191,15 @@ impl Ide {
         if self.tabs.iter().any(|tab| tab.asking) {
             return;
         }
-        // Imported modules are read from disk, so everything must be saved.
-        if !self.write_all(window, cx) {
+        if self.is_untouched_deletion(index, cx) {
+            let name = file_name(&file);
+            return self.report(
+                format!("{name} was deleted outside the IDE. Save it (Ctrl+S) to restore it."),
+                cx,
+            );
+        }
+        // Imported modules are read from disk, so edits must be saved.
+        if !self.write_edited(window, cx) {
             return;
         }
 

@@ -92,6 +92,12 @@ impl Document {
         text != self.text || matches!(self.path.try_exists(), Ok(false))
     }
 
+    /// The file was deleted and `text` is still what it held: writing it
+    /// would only undo the deletion, so it needs an explicit save.
+    pub fn is_untouched_deletion(&self, text: &str) -> bool {
+        text == self.text && matches!(self.path.try_exists(), Ok(false))
+    }
+
     /// Overwrites after the user was shown `seen`. Returns `false`, writing
     /// nothing, when the file has since become something they have not seen.
     pub fn overwrite_seen(&mut self, seen: &Document, text: &str) -> io::Result<bool> {
